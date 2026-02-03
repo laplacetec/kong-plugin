@@ -1,0 +1,148 @@
+# Kong AI Anthropic Native Plugin Configuration Template
+# =====================================================
+# This plugin enables Anthropic SDK compatibility with AWS Bedrock Claude models.
+# It converts Anthropic Messages API format to Bedrock Converse API format,
+# and streams responses back in Anthropic SSE format.
+#
+# Supported Features:
+# - Native Anthropic SDK streaming
+# - Extended Thinking (Claude 4 feature)
+# - Native Tool Use (Anthropic format)
+# - Prompt Caching with cache metrics
+
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: bedrock-service
+    # AWS Bedrock Runtime endpoint
+    # Format: https://bedrock-runtime.{region}.amazonaws.com
+    url: https://bedrock-runtime.${AWS_REGION}.amazonaws.com
+
+    routes:
+      - name: bedrock-chat
+        # Anthropic Messages API endpoint path
+        paths:
+          - /v1/messages
+        strip_path: true
+        methods:
+          - POST
+
+    plugins:
+      - name: ai-anthropic-native
+        config:
+          # Route type: llm/v1/chat for chat completions
+          route_type: llm/v1/chat
+
+          # LLM format: anthropic for native Anthropic SDK support
+          llm_format: anthropic
+
+          model:
+            # Provider: bedrock for AWS Bedrock
+            provider: bedrock
+
+            # Model name: Bedrock model ID or inference profile ARN
+            # Examples:
+            #   - anthropic.claude-sonnet-4-20250514-v1:0
+            #   - anthropic.claude-opus-4-20250514-v1:0
+            #   - arn:aws:bedrock:{region}:{account}:inference-profile/{profile-id}
+            #   - arn:aws:bedrock:{region}:{account}:application-inference-profile/{profile-id}
+            name: ${BEDROCK_MODEL_ID}
+
+            options:
+              # Anthropic version for Bedrock API
+              anthropic_version: bedrock-2023-05-31
+
+              # Maximum output tokens
+              # - Claude Sonnet 4: max 64000
+              # - Claude Opus 4: max 32000
+              # - Must be > thinking.budget_tokens when Extended Thinking is enabled
+              max_tokens: 64000
+
+              bedrock:
+                # AWS region where Bedrock is deployed
+                aws_region: ${AWS_REGION}
+
+          # AWS Authentication
+          # Option 1: Explicit credentials (for development/testing)
+          # Option 2: IAM Role (recommended for production - leave auth empty)
+          auth:
+            aws_access_key_id: ${AWS_ACCESS_KEY_ID}
+            aws_secret_access_key: ${AWS_SECRET_ACCESS_KEY}
+
+          # Enable native Anthropic SSE streaming format
+          # When true: Streams in Anthropic format (message_start, content_block_delta, etc.)
+          # When false: Streams in OpenAI format
+          native_streaming: true
+
+          # Prompt Caching Configuration (Optional)
+          # Reduces latency and cost for repeated system prompts/tools
+          # Requires system prompt > 1024 tokens to activate
+          prompt_caching:
+            enabled: true
+            cache_system_prompt: true
+            cache_tools: true
+            ttl: "5m"  # Cache time-to-live
+
+          # Expose cache metrics in response usage
+          # When true: Includes cache_creation_input_tokens and cache_read_input_tokens
+          expose_cache_metrics: true
+
+# =====================================================
+# Environment Variables Reference
+# =====================================================
+# AWS_REGION              - AWS region (e.g., ap-northeast-2, us-east-1)
+# AWS_ACCESS_KEY_ID       - AWS access key (optional if using IAM role)
+# AWS_SECRET_ACCESS_KEY   - AWS secret key (optional if using IAM role)
+# BEDROCK_MODEL_ID        - Bedrock model ID or inference profile ARN
+
+# =====================================================
+# Usage Examples
+# =====================================================
+#
+# 1. Basic Chat (Anthropic SDK):
+#    client = Anthropic(api_key="dummy", base_url="http://localhost:8000")
+#    response = client.messages.create(
+#        model="claude-sonnet-4",
+#        max_tokens=1024,
+#        messages=[{"role": "user", "content": "Hello!"}]
+#    )
+#
+# 2. Streaming:
+#    with client.messages.stream(...) as stream:
+#        for text in stream.text_stream:
+#            print(text, end="")
+#
+# 3. Extended Thinking (Claude 4):
+#    response = client.messages.create(
+#        model="claude-sonnet-4",
+#        max_tokens=16000,
+#        thinking={"type": "enabled", "budget_tokens": 5000},
+#        messages=[{"role": "user", "content": "Solve this complex problem..."}]
+#    )
+#
+# 4. Tool Use (Anthropic format):
+#    response = client.messages.create(
+#        model="claude-sonnet-4",
+#        max_tokens=1024,
+#        tools=[{
+#            "name": "get_weather",
+#            "description": "Get weather for a location",
+#            "input_schema": {"type": "object", "properties": {...}}
+#        }],
+#        messages=[{"role": "user", "content": "What's the weather in Seoul?"}]
+#    )
+#
+# 5. Prompt Caching:
+#    response = client.messages.create(
+#        model="claude-sonnet-4",
+#        max_tokens=1024,
+#        system=[{
+#            "type": "text",
+#            "text": "Very long system prompt (>1024 tokens)...",
+#            "cache_control": {"type": "ephemeral"}
+#        }],
+#        messages=[{"role": "user", "content": "Question"}]
+#    )
+#    # Check: response.usage.cache_creation_input_tokens
+#    # Check: response.usage.cache_read_input_tokens
